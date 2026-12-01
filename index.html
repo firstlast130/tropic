@@ -1,1 +1,40 @@
-<!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сабақтар · BolashaqUstaz</title><link rel="stylesheet" href="ustaz.css"></head><body><div id="app"></div><script src="lessons.js"></script><script src="ustaz.js"></script></body></html>
+<!doctype html>
+<html lang="kk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кіру · BolashaqUstaz</title>
+  <link rel="stylesheet" href="ustaz.css">
+  <link rel="stylesheet" href="auth.css">
+  <script defer src="auth.js"></script>
+</head>
+<body>
+  <header id="account-bar" class="account-bar" hidden></header>
+  <section id="account-panel" class="auth-card" hidden></section>
+  <section id="student-progress" class="auth-card" hidden>
+    <h2>Оқушылар прогресі</h2>
+    <button class="primary" type="button">Жаңарту</button>
+    <div class="student-list" aria-live="polite"></div>
+  </section>
+  <div id="app">
+    <section class="auth-card">
+      <h1>BolashaqUstaz</h1>
+      <p>Мұғалім немесе оқушы аккаунтымен кір.</p>
+      <form id="login-form">
+        <label>Логин <input name="login" required maxlength="32" autocomplete="username" autocapitalize="none"></label>
+        <label>Пароль <input type="password" name="password" required maxlength="128" autocomplete="current-password"></label>
+        <button class="primary" type="submit">Кіру</button>
+        <p role="status"></p>
+      </form>
+      <p><button id="register-toggle" class="option" type="button" aria-controls="register-form" aria-expanded="false">Оқушы ретінде тіркелу</button></p>
+      <form id="register-form" hidden>
+        <label>Логин <input name="login" required pattern="[a-z0-9_.\-]{3,32}" autocomplete="username" autocapitalize="none" aria-describedby="register-hint"></label>
+        <label>Пароль <input type="password" name="password" required minlength="12" maxlength="128" autocomplete="new-password" aria-describedby="register-hint"></label>
+        <p id="register-hint">Логинге 3–32 латын әрпін, сан немесе . _ - белгілерін қолдан. Пароль кемінде 12 таңбадан тұрсын.</p>
+        <button class="primary" type="submit">Тіркелу</button>
+        <p role="status"></p>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

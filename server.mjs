@@ -1,0 +1,236 @@
+import { createServer } from 'node:http';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const directory = resolve(process.env.DATA_DIR || 'data');
+mkdirSync(directory, { recursive: true });
+const db = new DatabaseSync(join(directory, 'accounts.sqlite'));
+db.exec(`
+  PRAGMA foreign_keys = ON;
+  CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('teacher', 'student'))
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS completed_lessons (
+    account TEXT NOT NULL REFERENCES accounts(id), lesson TEXT NOT NULL,
+    PRIMARY KEY (account, lesson)
+  );
+  CREATE TABLE IF NOT EXISTS test_results (
+    account TEXT NOT NULL REFERENCES accounts(id), result TEXT NOT NULL,
+    PRIMARY KEY (account, result)
+  );
+`);
+
+const getAccount = db.prepare('SELECT * FROM accounts WHERE login = ?');
+const insertAccount = db.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?)');
+const publicAccount = ({ id, login, role }) => ({ id, login, role });
+const digest = token => createHash('sha256').update(token).digest('hex');
+const lifetime = 8 * 60 * 60;
+const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+const cookie = (token, age) => `ustaz_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure}`;
+const dummyHash = hashPassword(randomBytes(32).toString('hex'));
+const recordLesson = db.prepare('INSERT OR IGNORE INTO completed_lessons VALUES (?, ?)');
+const recordTest = db.prepare('INSERT OR IGNORE INTO test_results VALUES (?, ?)');
+const readLessons = db.prepare('SELECT lesson FROM completed_lessons WHERE account = ? ORDER BY lesson');
+const readTests = db.prepare('SELECT result FROM test_results WHERE account = ?');
+const students = db.prepare("SELECT id, login FROM accounts WHERE role = 'student' ORDER BY login");
+
+function readProgress(id) {
+  return {
+    read: readLessons.all(id).map(row => row.lesson),
+    history: readTests.all(id).map(row => JSON.parse(row.result)).sort((a, b) => a.date - b.date)
+  };
+}
+
+function validTest(result) {
+  return result && typeof result.key === 'string' && /^[5-9]-[01]$/.test(result.key) &&
+    result.grade === Number(result.key[0]) &&
+    typeof result.title === 'string' && /^[\p{L}\p{M}0-9 .·,–-]{1,120}$/u.test(result.title) &&
+    Number.isInteger(result.total) && result.total > 0 && result.total <= 100 &&
+    Number.isInteger(result.points) && result.points >= 0 && result.points <= result.total &&
+    Number.isSafeInteger(result.date) && result.date > 0 && result.date <= Date.now() + 86_400_000;
+}
+
+function hashPassword(password, salt = randomBytes(16).toString('hex')) {
+  return salt + ':' + scryptSync(password, salt, 64).toString('hex');
+}
+
+function addAccount(login, password, role) {
+  if (typeof login !== 'string' || !/^[a-z0-9_.-]{3,32}$/.test(login)) {
+    throw Object.assign(new Error('Логин 3–32 таңбадан тұрсын. Латынның кіші әріптерін, сандарды, нүкте, дефис немесе астыңғы сызықты қолдан.'), { status: 400 });
+  }
+  if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    throw Object.assign(new Error('Пароль 12–128 таңбадан тұрсын.'), { status: 400 });
+  }
+  if (getAccount.get(login)) {
+    throw Object.assign(new Error('Бұл логин бос емес.'), { status: 409 });
+  }
+  const account = { id: randomBytes(16).toString('hex'), login, role };
+  insertAccount.run(account.id, login, hashPassword(password), role);
+  return account;
+}
+
+const command = process.argv[2];
+if (command === 'add-teacher' || command === 'set-teacher-password') {
+  try {
+    const login = process.argv[3];
+    const password = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
+    if (command === 'add-teacher') {
+      addAccount(login, password, 'teacher');
+    } else {
+      const existing = getAccount.get(login);
+      if (existing?.role !== 'teacher') throw new Error('Мұғалім аккаунты табылмады.');
+      if (password.length < 12 || password.length > 128) throw new Error('Пароль 12–128 таңбадан тұрсын.');
+      db.exec('BEGIN IMMEDIATE');
+      db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hashPassword(password), existing.id);
+      db.prepare('DELETE FROM sessions WHERE account = ?').run(existing.id);
+      db.exec('COMMIT');
+    }
+    console.log('Мұғалім аккаунты сақталды.');
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+} else {
+  const assets = new Map([
+    ['/', ['index.html', 'text/html']],
+    ['/auth.js', ['auth.js', 'text/javascript']],
+    ['/auth.css', ['auth.css', 'text/css']],
+    ['/lessons.js', ['lessons.js', 'text/javascript']],
+    ['/ustaz.js', ['ustaz.js', 'text/javascript']],
+    ['/ustaz.css', ['ustaz.css', 'text/css']]
+  ]);
+  const attempts = new Map();
+  const registrations = new Map();
+  const findSession = db.prepare('SELECT a.id, a.login, a.role FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?');
+  const deleteSession = db.prepare('DELETE FROM sessions WHERE token = ?');
+  const deleteExpired = db.prepare('DELETE FROM sessions WHERE expires <= ?');
+  setInterval(() => {
+    const now = Date.now();
+    deleteExpired.run(now);
+    for (const limits of [attempts, registrations]) {
+      for (const [client, attempt] of limits) {
+        if (attempt.until <= now) limits.delete(client);
+      }
+    }
+  }, 60_000).unref();
+
+  createServer(async (req, res) => {
+    const path = req.url?.split('?')[0];
+    const token = /(?:^|;\s*)ustaz_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const sessionKey = token && digest(token);
+    const account = sessionKey && findSession.get(sessionKey, Date.now());
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const json = (status, value) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(value));
+    };
+    try {
+      if (req.method === 'GET' && path === '/api/session') return json(200, { account: account || null });
+      if (path === '/api/progress' && !account) return json(401, { error: 'Аккаунтқа кір.' });
+      if (req.method === 'GET' && path === '/api/progress') return json(200, readProgress(account.id));
+      if (req.method === 'GET' && path === '/api/student-progress') {
+        if (account?.role !== 'teacher') return json(403, { error: 'Бұл бөлім мұғалімге арналған.' });
+        return json(200, { students: students.all().map(({ id, login }) => ({ login, ...readProgress(id) })) });
+      }
+      if (req.method === 'POST' && path?.startsWith('/api/')) {
+        if (req.headers['sec-fetch-site'] === 'cross-site' || req.headers['content-type'] !== 'application/json') {
+          return json(403, { error: 'Сұрауға рұқсат жоқ.' });
+        }
+        if (path === '/api/logout') {
+          if (sessionKey) deleteSession.run(sessionKey);
+          res.setHeader('Set-Cookie', cookie('', 0));
+          return json(200, {});
+        }
+        if (path === '/api/students' && account?.role !== 'teacher') {
+          return json(403, { error: 'Оқушы аккаунтын мұғалім ғана аша алады.' });
+        }
+        if (!['/api/login', '/api/students', '/api/register', '/api/progress'].includes(path)) return json(404, {});
+        let body = '';
+        for await (const chunk of req.setEncoding('utf8')) {
+          body += chunk;
+          if (body.length > (path === '/api/progress' ? 32_768 : 4096)) return json(413, { error: 'Сұрау тым үлкен.' });
+        }
+        let input;
+        try { input = JSON.parse(body); } catch { return json(400, { error: 'Сұрауды оқу мүмкін болмады.' }); }
+        if (path === '/api/progress') {
+          const { read, history } = input || {};
+          if (!Array.isArray(read) || read.length > 10 ||
+              read.some(key => typeof key !== 'string' || !/^[5-9]-[01]$/.test(key)) ||
+              !Array.isArray(history) || history.length > 100 || history.some(result => !validTest(result))) {
+            return json(400, { error: 'Прогресс деректері жарамсыз.' });
+          }
+          db.exec('BEGIN');
+          try {
+            for (const key of read) recordLesson.run(account.id, key);
+            for (const { key, grade, title, points, total, date } of history) {
+              recordTest.run(account.id, JSON.stringify({ key, grade, title, points, total, date }));
+            }
+            db.exec('COMMIT');
+          } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+          }
+          return json(200, {});
+        }
+        const { login, password } = input || {};
+        if (path === '/api/students') return json(201, { account: addAccount(login, password, 'student') });
+
+        const client = req.socket.remoteAddress;
+        const now = Date.now();
+        if (path === '/api/register') {
+          let limit = registrations.get(client);
+          if (!limit || limit.until <= now) {
+            limit = { until: now + 60_000, count: 0 };
+            registrations.set(client, limit);
+          }
+          if (limit.count >= 15) return json(429, { error: 'Бір минуттан кейін қайталап көр.' });
+          limit.count++;
+          const student = addAccount(login, password, 'student');
+          return startSession(student, 201);
+        }
+        let attempt = attempts.get(client);
+        if (!attempt || attempt.until <= now) {
+          attempt = { until: now + 60_000, count: 0 };
+          attempts.set(client, attempt);
+        }
+        if (attempt.count >= 15) return json(429, { error: 'Бір минуттан кейін қайталап көр.' });
+        const row = typeof login === 'string' && login.length <= 32 ? getAccount.get(login) : undefined;
+        const expected = row?.password || dummyHash;
+        const candidate = typeof password === 'string' && password.length <= 128 ? password : '';
+        const matches = timingSafeEqual(Buffer.from(expected), Buffer.from(hashPassword(candidate, expected.split(':')[0])));
+        if (!matches || !row) {
+          attempt.count++;
+          return json(401, { error: 'Логин немесе пароль қате.' });
+        }
+        return startSession(row, 200);
+
+        function startSession(user, status) {
+          if (sessionKey) deleteSession.run(sessionKey);
+          const newToken = randomBytes(32).toString('hex');
+          db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(newToken), user.id, now + lifetime * 1000);
+          res.setHeader('Set-Cookie', cookie(newToken, lifetime));
+          return json(status, { account: publicAccount(user) });
+        }
+      }
+      const asset = req.method === 'GET' && assets.get(path);
+      if (!asset) return json(404, {});
+      if ((path === '/lessons.js' || path === '/ustaz.js') && !account) return json(401, {});
+      const [file, type] = asset;
+      const data = readFileSync(new URL(file, import.meta.url));
+      res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
+      res.end(data);
+    } catch (error) {
+      if (!error.status) console.error(error);
+      json(error.status || 500, { error: error.status ? error.message : 'Сервер қатесі. Қайта көр.' });
+    }
+  }).listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () => {
+    console.log('BolashaqUstaz · http://localhost:' + (process.env.PORT || 3000));
+  });
+}
