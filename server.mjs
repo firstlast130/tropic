@@ -4,11 +4,13 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const directory = resolve(process.env.DATA_DIR || 'data');
-mkdirSync(directory, { recursive: true });
-const db = new DatabaseSync(join(directory, 'accounts.sqlite'));
-db.exec(`
-  PRAGMA foreign_keys = ON;
+const databaseUrl = process.env.TURSO_DATABASE_URL;
+const databaseToken = process.env.TURSO_AUTH_TOKEN;
+if (Boolean(databaseUrl) !== Boolean(databaseToken) || (process.env.RENDER && !databaseUrl)) {
+  throw new Error('Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN for persistent storage.');
+}
+
+const schema = `
   CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE,
     password TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('teacher', 'student'))
@@ -24,26 +26,64 @@ db.exec(`
     account TEXT NOT NULL REFERENCES accounts(id), result TEXT NOT NULL,
     PRIMARY KEY (account, result)
   );
-`);
+`;
+
+const db = await openDatabase();
+
+async function openDatabase() {
+  if (databaseUrl) {
+    const { createClient } = await import('@libsql/client/http');
+    const client = createClient({ url: databaseUrl, authToken: databaseToken });
+    await client.batch(schema.split(';').map(sql => sql.trim()).filter(Boolean), 'write');
+    return {
+      prepare(sql) {
+        const execute = (...args) => client.execute({ sql, args });
+        return {
+          get: async (...args) => (await execute(...args)).rows[0],
+          all: async (...args) => (await execute(...args)).rows,
+          run: async (...args) => ({ changes: (await execute(...args)).rowsAffected })
+        };
+      },
+      write: statements => client.batch(statements, 'write')
+    };
+  }
+  const directory = resolve(process.env.DATA_DIR || 'data');
+  mkdirSync(directory, { recursive: true });
+  const local = new DatabaseSync(join(directory, 'accounts.sqlite'));
+  local.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  local.exec(schema);
+  return {
+    prepare: sql => local.prepare(sql),
+    write(statements) {
+      local.exec('BEGIN IMMEDIATE');
+      try {
+        for (const { sql, args } of statements) local.prepare(sql).run(...args);
+        local.exec('COMMIT');
+      } catch (error) {
+        local.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  };
+}
 
 const getAccount = db.prepare('SELECT * FROM accounts WHERE login = ?');
-const insertAccount = db.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?)');
+const insertAccount = db.prepare('INSERT OR IGNORE INTO accounts VALUES (?, ?, ?, ?)');
 const publicAccount = ({ id, login, role }) => ({ id, login, role });
 const digest = token => createHash('sha256').update(token).digest('hex');
 const lifetime = 8 * 60 * 60;
 const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
 const cookie = (token, age) => `ustaz_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secure}`;
 const dummyHash = hashPassword(randomBytes(32).toString('hex'));
-const recordLesson = db.prepare('INSERT OR IGNORE INTO completed_lessons VALUES (?, ?)');
-const recordTest = db.prepare('INSERT OR IGNORE INTO test_results VALUES (?, ?)');
 const readLessons = db.prepare('SELECT lesson FROM completed_lessons WHERE account = ? ORDER BY lesson');
 const readTests = db.prepare('SELECT result FROM test_results WHERE account = ?');
 const students = db.prepare("SELECT id, login FROM accounts WHERE role = 'student' ORDER BY login");
 
-function readProgress(id) {
+async function readProgress(id) {
+  const [completed, results] = await Promise.all([readLessons.all(id), readTests.all(id)]);
   return {
-    read: readLessons.all(id).map(row => row.lesson),
-    history: readTests.all(id).map(row => JSON.parse(row.result)).sort((a, b) => a.date - b.date)
+    read: completed.map(row => row.lesson),
+    history: results.map(row => JSON.parse(row.result)).sort((a, b) => a.date - b.date)
   };
 }
 
@@ -60,18 +100,18 @@ function hashPassword(password, salt = randomBytes(16).toString('hex')) {
   return salt + ':' + scryptSync(password, salt, 64).toString('hex');
 }
 
-function addAccount(login, password, role) {
+async function addAccount(login, password, role) {
   if (typeof login !== 'string' || !/^[a-z0-9_.-]{3,32}$/.test(login)) {
     throw Object.assign(new Error('Логин 3–32 таңбадан тұрсын. Латынның кіші әріптерін, сандарды, нүкте, дефис немесе астыңғы сызықты қолдан.'), { status: 400 });
   }
   if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
     throw Object.assign(new Error('Пароль 12–128 таңбадан тұрсын.'), { status: 400 });
   }
-  if (getAccount.get(login)) {
+  const account = { id: randomBytes(16).toString('hex'), login, role };
+  const result = await insertAccount.run(account.id, login, hashPassword(password), role);
+  if (!result.changes) {
     throw Object.assign(new Error('Бұл логин бос емес.'), { status: 409 });
   }
-  const account = { id: randomBytes(16).toString('hex'), login, role };
-  insertAccount.run(account.id, login, hashPassword(password), role);
   return account;
 }
 
@@ -81,15 +121,15 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
     const login = process.argv[3];
     const password = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
     if (command === 'add-teacher') {
-      addAccount(login, password, 'teacher');
+      await addAccount(login, password, 'teacher');
     } else {
-      const existing = getAccount.get(login);
+      const existing = await getAccount.get(login);
       if (existing?.role !== 'teacher') throw new Error('Мұғалім аккаунты табылмады.');
       if (password.length < 12 || password.length > 128) throw new Error('Пароль 12–128 таңбадан тұрсын.');
-      db.exec('BEGIN IMMEDIATE');
-      db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hashPassword(password), existing.id);
-      db.prepare('DELETE FROM sessions WHERE account = ?').run(existing.id);
-      db.exec('COMMIT');
+      await db.write([
+        { sql: 'UPDATE accounts SET password = ? WHERE id = ?', args: [hashPassword(password), existing.id] },
+        { sql: 'DELETE FROM sessions WHERE account = ?', args: [existing.id] }
+      ]);
     }
     console.log('Мұғалім аккаунты сақталды.');
   } catch (error) {
@@ -97,6 +137,10 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
     process.exitCode = 1;
   }
 } else {
+  if (process.env.TEACHER_BOOTSTRAP_PASSWORD && !(await getAccount.get('teacher'))) {
+    await addAccount('teacher', process.env.TEACHER_BOOTSTRAP_PASSWORD, 'teacher');
+  }
+  delete process.env.TEACHER_BOOTSTRAP_PASSWORD;
   const assets = new Map([
     ['/', ['index.html', 'text/html']],
     ['/auth.js', ['auth.js', 'text/javascript']],
@@ -112,7 +156,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
   const deleteExpired = db.prepare('DELETE FROM sessions WHERE expires <= ?');
   setInterval(() => {
     const now = Date.now();
-    deleteExpired.run(now);
+    Promise.resolve().then(() => deleteExpired.run(now)).catch(() => console.error('Session cleanup failed.'));
     for (const limits of [attempts, registrations]) {
       for (const [client, attempt] of limits) {
         if (attempt.until <= now) limits.delete(client);
@@ -124,7 +168,6 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
     const path = req.url?.split('?')[0];
     const token = /(?:^|;\s*)ustaz_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     const sessionKey = token && digest(token);
-    const account = sessionKey && findSession.get(sessionKey, Date.now());
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     const json = (status, value) => {
@@ -132,19 +175,21 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
       res.end(JSON.stringify(value));
     };
     try {
+      const account = sessionKey && await findSession.get(sessionKey, Date.now());
       if (req.method === 'GET' && path === '/api/session') return json(200, { account: account || null });
       if (path === '/api/progress' && !account) return json(401, { error: 'Аккаунтқа кір.' });
-      if (req.method === 'GET' && path === '/api/progress') return json(200, readProgress(account.id));
+      if (req.method === 'GET' && path === '/api/progress') return json(200, await readProgress(account.id));
       if (req.method === 'GET' && path === '/api/student-progress') {
         if (account?.role !== 'teacher') return json(403, { error: 'Бұл бөлім мұғалімге арналған.' });
-        return json(200, { students: students.all().map(({ id, login }) => ({ login, ...readProgress(id) })) });
+        const rows = await students.all();
+        return json(200, { students: await Promise.all(rows.map(async ({ id, login }) => ({ login, ...await readProgress(id) }))) });
       }
       if (req.method === 'POST' && path?.startsWith('/api/')) {
         if (req.headers['sec-fetch-site'] === 'cross-site' || req.headers['content-type'] !== 'application/json') {
           return json(403, { error: 'Сұрауға рұқсат жоқ.' });
         }
         if (path === '/api/logout') {
-          if (sessionKey) deleteSession.run(sessionKey);
+          if (sessionKey) await deleteSession.run(sessionKey);
           res.setHeader('Set-Cookie', cookie('', 0));
           return json(200, {});
         }
@@ -166,21 +211,20 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
               !Array.isArray(history) || history.length > 100 || history.some(result => !validTest(result))) {
             return json(400, { error: 'Прогресс деректері жарамсыз.' });
           }
-          db.exec('BEGIN');
-          try {
-            for (const key of read) recordLesson.run(account.id, key);
-            for (const { key, grade, title, points, total, date } of history) {
-              recordTest.run(account.id, JSON.stringify({ key, grade, title, points, total, date }));
-            }
-            db.exec('COMMIT');
-          } catch (error) {
-            db.exec('ROLLBACK');
-            throw error;
+          const statements = read.map(key => ({
+            sql: 'INSERT OR IGNORE INTO completed_lessons VALUES (?, ?)', args: [account.id, key]
+          }));
+          for (const { key, grade, title, points, total, date } of history) {
+            statements.push({
+              sql: 'INSERT OR IGNORE INTO test_results VALUES (?, ?)',
+              args: [account.id, JSON.stringify({ key, grade, title, points, total, date })]
+            });
           }
+          if (statements.length) await db.write(statements);
           return json(200, {});
         }
         const { login, password } = input || {};
-        if (path === '/api/students') return json(201, { account: addAccount(login, password, 'student') });
+        if (path === '/api/students') return json(201, { account: await addAccount(login, password, 'student') });
 
         const client = req.socket.remoteAddress;
         const now = Date.now();
@@ -192,8 +236,8 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
           }
           if (limit.count >= 15) return json(429, { error: 'Бір минуттан кейін қайталап көр.' });
           limit.count++;
-          const student = addAccount(login, password, 'student');
-          return startSession(student, 201);
+          const student = await addAccount(login, password, 'student');
+          return await startSession(student, 201);
         }
         let attempt = attempts.get(client);
         if (!attempt || attempt.until <= now) {
@@ -201,7 +245,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
           attempts.set(client, attempt);
         }
         if (attempt.count >= 15) return json(429, { error: 'Бір минуттан кейін қайталап көр.' });
-        const row = typeof login === 'string' && login.length <= 32 ? getAccount.get(login) : undefined;
+        const row = typeof login === 'string' && login.length <= 32 ? await getAccount.get(login) : undefined;
         const expected = row?.password || dummyHash;
         const candidate = typeof password === 'string' && password.length <= 128 ? password : '';
         const matches = timingSafeEqual(Buffer.from(expected), Buffer.from(hashPassword(candidate, expected.split(':')[0])));
@@ -209,12 +253,12 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
           attempt.count++;
           return json(401, { error: 'Логин немесе пароль қате.' });
         }
-        return startSession(row, 200);
+        return await startSession(row, 200);
 
-        function startSession(user, status) {
-          if (sessionKey) deleteSession.run(sessionKey);
+        async function startSession(user, status) {
+          if (sessionKey) await deleteSession.run(sessionKey);
           const newToken = randomBytes(32).toString('hex');
-          db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(newToken), user.id, now + lifetime * 1000);
+          await db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(newToken), user.id, now + lifetime * 1000);
           res.setHeader('Set-Cookie', cookie(newToken, lifetime));
           return json(status, { account: publicAccount(user) });
         }

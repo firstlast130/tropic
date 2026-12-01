@@ -8,5 +8,8 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check server.mjs && node --check auth.js && node --check ustaz.js && node --check lessons.js"
+  },
+  "dependencies": {
+    "@libsql/client": "0.15.15"
   }
 }
