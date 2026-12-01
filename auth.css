@@ -1,0 +1,38 @@
+.auth-card {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  margin: clamp(2rem, 10vh, 6rem) auto;
+  padding: clamp(1rem, 5vw, 2rem);
+  background: #fff;
+  color: #17352d;
+  border: 1px solid #d8e4dc;
+  border-radius: 1rem;
+}
+.auth-card label, .auth-card input { display: block; width: 100%; }
+.auth-card input {
+  box-sizing: border-box;
+  margin: .35rem 0 1rem;
+  padding: .65rem;
+  border: 1px solid #7b9188;
+  border-radius: .45rem;
+  font: inherit;
+}
+.auth-card [role="status"] { margin-bottom: 0; }
+.auth-card [role="status"]:empty { display: none; }
+.account-bar:not([hidden]) {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+  padding: .5rem 1rem;
+  background: #173d36;
+  color: #fff;
+}
+#account-panel { margin: 1rem auto; position: relative; z-index: 5; }
+#student-progress { width: min(50rem, calc(100% - 2rem)); margin: 1rem auto; position: relative; z-index: 5; }
+.student-list { margin-top: 1rem; }
+.student-list details { padding: .65rem 0; border-top: 1px solid #d8e4dc; }
+.student-list summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }

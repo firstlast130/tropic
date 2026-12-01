@@ -3,7 +3,13 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[k]+'
 const pages={index:['Сабақтар','book'],test:['Жалпы тест','test'],progress:['Прогресс','chart']};
 function currentPage(){const id=location.hash.slice(1);return Object.hasOwn(pages,id)?id:'index'}
 let page=currentPage();
-const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('ustaz.'+k))??d}catch{return d}}, save=(k,v)=>localStorage.setItem('ustaz.'+k,JSON.stringify(v));
+const storagePrefix = 'ustaz.' + window.ustazAccount.id + '.';
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(storagePrefix+k))??d}catch{return d}};
+function save(key, value) {
+  localStorage.setItem(storagePrefix + key, JSON.stringify(value));
+  if (key === 'read') syncProgress({ read: value, history: [] });
+  if (key === 'history') syncProgress({ read: [], history: value.slice(-1) });
+}
 let grade=Number(read('grade',7)), alt=read('alt',false), lesson, key;
 if(!lessons.some(x=>x[0]===grade))grade=7;
 const extra=[0,'Пунктуация','Қаратпа сөз','Сөйлеушінің біреуге назар аударта айтқан сөзі қаратпа сөз деп аталады. Ол сөйлемнің өзге бөлігінен үтір арқылы бөлінеді.','Балалар, кітаптарыңды ашыңдар.','Балалар','Қаратпа сөз','кітаптарыңды ашыңдар','Негізгі ой',[
@@ -13,7 +19,7 @@ setLesson();
 const head=(k,t)=>'<div class="head"><span class="ico">'+icon(k)+'</span><h3>'+t+'</h3></div>';
 const link=(p,t)=>'<a class="primary" href="#'+p+'">'+t+'</a>';
 const app=document.querySelector('#app');
-function shell(){app.innerHTML='<aside><a class="brand" href="#index"><b>'+icon('book')+'</b><span>BolashaqUstaz<small>Қазақ тілі платформасы</small></span></a><div class="sideLabel">ОҚУ КЕҢІСТІГІ</div><nav>'+Object.entries(pages).map(([p,[n,i]])=>'<a class="'+(page===p?'on':'')+'" href="#'+p+'">'+icon(i)+n+'</a>').join('')+'</nav><div class="account"><span class="avatar">'+icon('user')+'</span><div>Оқушы<small>Жеке оқу кабинеті</small></div></div></aside><main><header class="bar"><span>'+icon('layers')+' Оқу кабинеті　/　'+pages[page][0]+'</span><span>Қазақ тілі <b class="avatar">'+icon('user')+'</b></span></header><div class="wrap"><div class="top"><div><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>'+({index:'BolashaqUstaz',test:'Жалпы тест',progress:'Менің прогресім'})[page]+'</h1><p class="muted">'+({index:'Тақырыпты меңгеріп, біліміңді бекіт.',test:'Қазақ тілі грамматикасы · 5 тақырып бойынша 50 сұрақ.',progress:'Оқыған сабақтарың мен тест нәтижелерің.'})[page]+'</p></div><select id="grade" aria-label="Сынып">'+lessons.map(x=>'<option '+(x[0]===grade?'selected':'')+' value="'+x[0]+'">'+x[0]+'-сынып</option>').join('')+'</select></div><div id="content"></div></div></main>';
+function shell(){app.innerHTML='<aside><a class="brand" href="#index"><b>'+icon('book')+'</b><span>BolashaqUstaz<small>Қазақ тілі платформасы</small></span></a><div class="sideLabel">ОҚУ КЕҢІСТІГІ</div><nav>'+Object.entries(pages).map(([p,[n,i]])=>'<a class="'+(page===p?'on':'')+'" href="#'+p+'">'+icon(i)+n+'</a>').join('')+'</nav><div class="account"><span class="avatar">'+icon('user')+'</span><div>'+(window.ustazAccount.role==='teacher'?'Мұғалім':'Оқушы')+'<small>Жеке оқу кабинеті</small></div></div></aside><main><header class="bar"><span>'+icon('layers')+' Оқу кабинеті　/　'+pages[page][0]+'</span><span>Қазақ тілі <b class="avatar">'+icon('user')+'</b></span></header><div class="wrap"><div class="top"><div><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>'+({index:'BolashaqUstaz',test:'Жалпы тест',progress:'Менің прогресім'})[page]+'</h1><p class="muted">'+({index:'Тақырыпты меңгеріп, біліміңді бекіт.',test:'Қазақ тілі грамматикасы · 5 тақырып бойынша 50 сұрақ.',progress:'Оқыған сабақтарың мен тест нәтижелерің.'})[page]+'</p></div><select id="grade" aria-label="Сынып">'+lessons.map(x=>'<option '+(x[0]===grade?'selected':'')+' value="'+x[0]+'">'+x[0]+'-сынып</option>').join('')+'</select></div><div id="content"></div></div></main>';
 document.querySelector('#grade').onchange=e=>{grade=+e.target.value;save('grade',grade);activeTest='';setLesson();if(location.hash.startsWith('#lesson-'))history.replaceState(null,'','#lesson-'+grade);render()}}
 function topic(){return '<label class="topic"><small>Тақырыпты таңдау</small><br><select id="topic"><option value="0">'+lessons.find(x=>x[0]===grade)[2]+'</option><option value="1">'+extra[2]+'</option></select></label>'}
 function setupTopic(){let t=document.querySelector('#topic');if(t){t.value=Number(alt);t.onchange=()=>{alt=!!Number(t.value);save('alt',alt);setLesson();render()}}}
