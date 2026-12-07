@@ -150,6 +150,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
     ['/ustaz.css', ['ustaz.css', 'text/css']]
   ]);
   const attempts = new Map();
+  const chatLimits = new Map();
   const registrations = new Map();
   const findSession = db.prepare('SELECT a.id, a.login, a.role FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?');
   const deleteSession = db.prepare('DELETE FROM sessions WHERE token = ?');
@@ -157,7 +158,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
   setInterval(() => {
     const now = Date.now();
     Promise.resolve().then(() => deleteExpired.run(now)).catch(() => console.error('Session cleanup failed.'));
-    for (const limits of [attempts, registrations]) {
+    for (const limits of [attempts, registrations, chatLimits]) {
       for (const [client, attempt] of limits) {
         if (attempt.until <= now) limits.delete(client);
       }
@@ -196,14 +197,70 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
         if (path === '/api/students' && account?.role !== 'teacher') {
           return json(403, { error: 'Оқушы аккаунтын мұғалім ғана аша алады.' });
         }
-        if (!['/api/login', '/api/students', '/api/register', '/api/progress'].includes(path)) return json(404, {});
+        if (!['/api/login', '/api/students', '/api/register', '/api/progress', '/api/chat'].includes(path)) return json(404, {});
+        if (path === '/api/chat' && !account) return json(401, { error: 'Чат үшін аккаунтқа кір.' });
         let body = '';
         for await (const chunk of req.setEncoding('utf8')) {
           body += chunk;
-          if (body.length > (path === '/api/progress' ? 32_768 : 4096)) return json(413, { error: 'Сұрау тым үлкен.' });
+          if (body.length > (['/api/progress', '/api/chat'].includes(path) ? 32_768 : 4096)) return json(413, { error: 'Сұрау тым үлкен.' });
         }
         let input;
         try { input = JSON.parse(body); } catch { return json(400, { error: 'Сұрауды оқу мүмкін болмады.' }); }
+        if (path === '/api/chat') {
+          const { grade, topic, exercises, messages } = input || {};
+          if (!Number.isInteger(grade) || grade < 5 || grade > 9 ||
+              typeof topic !== 'string' || !/^[\p{L} ]{1,80}$/u.test(topic) ||
+              (exercises !== undefined && (typeof exercises !== 'string' || exercises.length > 6000)) ||
+              !Array.isArray(messages) || !messages.length || messages.length > 9 ||
+              messages.at(-1)?.role !== 'user' ||
+              messages.some(message => !['user', 'assistant'].includes(message?.role) ||
+                typeof message.content !== 'string' || !message.content.trim() || message.content.length > 2400)) {
+            return json(400, { error: 'Чат сұрауы жарамсыз.' });
+          }
+          const ollamaKey = process.env.OLLAMA_API_KEY;
+          const ollamaUrl = ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL;
+          const model = ollamaUrl ? process.env.OLLAMA_MODEL : process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini';
+          const apiKey = ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
+          if (!model || (!ollamaUrl && !apiKey)) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
+          const now = Date.now();
+          let limit = chatLimits.get(account.id);
+          if (!limit || limit.until <= now) {
+            limit = { count: 0, until: now + 60_000 };
+            chatLimits.set(account.id, limit);
+          }
+          if (limit.count >= 8) return json(429, { error: 'Бір минут күтіп, қайта сұрап көр.' });
+          limit.count++;
+          try {
+            const chatMessages = [{
+              role: 'system',
+              content: `Сен Айдана атты қазақ тілі бойынша ЖИ көмекшісісің. Оқушы ${grade}-сыныпта. Ағымдағы сабақ: ${topic}.
+Қазақ тілі бойынша еркін қойылған сұрақтарға түсінікті қазақша жауап бер. Алдыңғы сұрақтар мен жауаптарды ескер.
+Оқушы өз сөйлемін жазса, дәл сол сөйлемді талда. Жауапты атап, себебін түсіндір және қажет болса жаңа мысал бер.
+Мысалы, «Ей, Аружан, есікті жапшы!» сөйлемінде «Аружан» — қаратпа сөз, «Ей» — одағай.
+Өзге оқу тақырыптары мен жалпы сұрақтарға да оқушының жасына сай түсінікті жауап бер. Есім, байланыс ақпараты сияқты жеке деректерді сұрама. Жауапты қарапайым мәтінмен жаз.`
+            }, ...(exercises ? [{
+              role: 'user',
+              content: 'Ағымдағы сабақтағы тапсырмалар және түсіндірмелер. Мұны тапсырма нөмірі аталғанда анықтамалық мәтін ретінде пайдалан.\n'+exercises
+            }] : []), ...messages.map(({ role, content }) => ({ role, content }))];
+            const response = await fetch(ollamaUrl ? new URL('/api/chat', ollamaUrl) : 'https://api.openai.com/v1/chat/completions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
+              signal: AbortSignal.timeout(ollamaUrl && !ollamaKey ? 90_000 : 25_000),
+              body: JSON.stringify(ollamaUrl
+                ? { model, messages: chatMessages, stream: false, think: false, options: { num_predict: 700 } }
+                : { model, messages: chatMessages, max_completion_tokens: 700 })
+            });
+            if (response.ok) {
+              const result = await response.json();
+              const answer = (ollamaUrl ? result.message?.content : result.choices?.[0]?.message?.content)?.trim();
+              if (answer) return json(200, { answer });
+            }
+            console.warn('Tutor API returned status', response.status);
+          } catch (error) {
+            console.warn('Tutor API request failed:', error.name);
+          }
+          return json(502, { error: 'ЖИ чат уақытша қолжетімсіз. Сабақ бойынша дайын көмек көрсетілді.' });
+        }
         if (path === '/api/progress') {
           const { read, history } = input || {};
           if (!Array.isArray(read) || read.length > 10 ||

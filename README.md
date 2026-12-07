@@ -21,6 +21,20 @@ GitHub Pages статикалық файлдарды ғана жариялайд
 
 ## Интернетте іске қосу
 
+### Чатқа Ollama қосу
+
+Render-дегі қызметтің **Environment** бөлімінде `OLLAMA_API_KEY` құпия айнымалысына [Ollama API кілтін](https://ollama.com/settings/keys) сақта. `OLLAMA_MODEL` айнымалысына Ollama Cloud кітапханасындағы модельдің атауын жаз. Жаңа нұсқа жарияланған соң, сайттың сервері Ollama Cloud API-іне сұрау жібереді.
+
+Компьютердегі Ollama-мен сынау үшін Ollama іске қосылып тұрғанда PowerShell-де:
+
+```powershell
+$env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+$env:OLLAMA_MODEL = 'qwen3:8b'
+node server.mjs
+```
+
+`OLLAMA_MODEL` мәні компьютерде орнатылған модельдің атауына сәйкес келуі керек. OpenAI қолдансаң, `OPENAI_API_KEY` құпия параметрін және қажет болса `OPENAI_CHAT_MODEL` параметрін орнат. Модель қосылмаса, чат сабақ материалынан дайын көмек көрсетеді.
+
 ### Render Free және Turso
 
 1. Turso-да бос дерекқор ашып, оның URL-мекенжайы мен жазу құқығы бар токенін ал.

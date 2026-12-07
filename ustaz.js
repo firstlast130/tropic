@@ -12,24 +12,21 @@ function save(key, value) {
 }
 let grade=Number(read('grade',7)), alt=read('alt',false), lesson, key;
 if(!lessons.some(x=>x[0]===grade))grade=7;
-const extra=[0,'Пунктуация','Қаратпа сөз','Сөйлеушінің біреуге назар аударта айтқан сөзі қаратпа сөз деп аталады. Ол сөйлемнің өзге бөлігінен үтір арқылы бөлінеді.','Балалар, кітаптарыңды ашыңдар.','Балалар','Қаратпа сөз','кітаптарыңды ашыңдар','Негізгі ой',[
+const extra=[7,'Пунктуация','Қаратпа сөз','Сөйлеушінің біреуге назар аударта айтқан сөзі қаратпа сөз деп аталады. Ол сөйлемнің өзге бөлігінен үтір арқылы бөлінеді.','Балалар, кітаптарыңды ашыңдар.','Балалар','Қаратпа сөз','кітаптарыңды ашыңдар','Негізгі ой',[
 ['Қаратпа сөзі бар сөйлемді тап.','Асан, бері кел.','Асан келді.','Мен Асанды көрдім.','Сөйлеуші Асанға тікелей қарата айтып тұр.'],['Үтір дұрыс қойылған сөйлемді тап.','Сәлем, досым!','Сәлем досым!','Сә, лем досым!','Досым қаратпа сөзі сөйлемнің соңында үтірмен бөлінеді.']]];
 function setLesson(){lesson=alt?extra:lessons.find(x=>x[0]===grade);key=grade+'-'+Number(alt)}
 setLesson();
 const head=(k,t)=>'<div class="head"><span class="ico">'+icon(k)+'</span><h3>'+t+'</h3></div>';
 const link=(p,t)=>'<a class="primary" href="#'+p+'">'+t+'</a>';
 const app=document.querySelector('#app');
-function shell(){app.innerHTML='<aside><a class="brand" href="#index"><b>'+icon('book')+'</b><span>BolashaqUstaz<small>Қазақ тілі платформасы</small></span></a><div class="sideLabel">ОҚУ КЕҢІСТІГІ</div><nav>'+Object.entries(pages).map(([p,[n,i]])=>'<a class="'+(page===p?'on':'')+'" href="#'+p+'">'+icon(i)+n+'</a>').join('')+'</nav><div class="account"><span class="avatar">'+icon('user')+'</span><div>'+(window.ustazAccount.role==='teacher'?'Мұғалім':'Оқушы')+'<small>Жеке оқу кабинеті</small></div></div></aside><main><header class="bar"><span>'+icon('layers')+' Оқу кабинеті　/　'+pages[page][0]+'</span><span>Қазақ тілі <b class="avatar">'+icon('user')+'</b></span></header><div class="wrap"><div class="top"><div><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>'+({index:'BolashaqUstaz',test:'Жалпы тест',progress:'Менің прогресім'})[page]+'</h1><p class="muted">'+({index:'Тақырыпты меңгеріп, біліміңді бекіт.',test:'Қазақ тілі грамматикасы · 5 тақырып бойынша 50 сұрақ.',progress:'Оқыған сабақтарың мен тест нәтижелерің.'})[page]+'</p></div><select id="grade" aria-label="Сынып">'+lessons.map(x=>'<option '+(x[0]===grade?'selected':'')+' value="'+x[0]+'">'+x[0]+'-сынып</option>').join('')+'</select></div><div id="content"></div></div></main>';
+function shell(){app.innerHTML='<aside><a class="brand" href="#index"><b>'+icon('book')+'</b><span>BolashaqUstaz<small>Қазақ тілі платформасы</small></span></a><div class="sideLabel">ОҚУ КЕҢІСТІГІ</div><nav>'+Object.entries(pages).map(([p,[n,i]])=>'<a class="'+(page===p?'on':'')+'" href="#'+p+'">'+icon(i)+n+'</a>').join('')+'</nav><div class="account"><span class="avatar">'+icon('user')+'</span><div>'+(window.ustazAccount.role==='teacher'?'Мұғалім':'Оқушы')+'<small>Жеке оқу кабинеті</small></div></div></aside><main><header class="bar"><span>'+icon('layers')+' Оқу кабинеті　/　'+pages[page][0]+'</span><span>Қазақ тілі <b class="avatar">'+icon('user')+'</b></span></header><div class="wrap"><div class="top"><div><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>'+({index:'BolashaqUstaz',test:'Жалпы тест',progress:'Менің прогресім'})[page]+'</h1><p class="muted">'+({index:'Тақырыпты меңгеріп, біліміңді бекіт.',test:'Қазақ тілі грамматикасы · 6 тақырып бойынша 48 сұрақ.',progress:'Оқыған сабақтарың мен тест нәтижелерің.'})[page]+'</p></div><select id="grade" aria-label="Сынып">'+lessons.map(x=>'<option '+(x[0]===grade?'selected':'')+' value="'+x[0]+'">'+x[0]+'-сынып</option>').join('')+'</select></div><div id="content"></div></div></main>';
 document.querySelector('#grade').onchange=e=>{grade=+e.target.value;save('grade',grade);activeTest='';setLesson();if(location.hash.startsWith('#lesson-'))history.replaceState(null,'','#lesson-'+grade);render()}}
 function topic(){return '<label class="topic"><small>Тақырыпты таңдау</small><br><select id="topic"><option value="0">'+lessons.find(x=>x[0]===grade)[2]+'</option><option value="1">'+extra[2]+'</option></select></label>'}
 function setupTopic(){let t=document.querySelector('#topic');if(t){t.value=Number(alt);t.onchange=()=>{alt=!!Number(t.value);save('alt',alt);setLesson();render()}}}
 function videoLesson(title) {
   const [id, name, duration, prompt] = grade === 7 && title === "Қаратпа сөз" ? gradeSevenAddressVideo : videos[title];
-  const media=offlineLessons[title];
-  return `<section class="video-lesson"><h4>Видеосабақ</h4>
-    <p>Қысқа түсіндірме · 45 секунд · дыбыссыз</p>
-    <video controls playsinline preload="metadata" poster="${media.poster}" aria-label="${title} — қысқа түсіндірме"><source src="${media.video}" type="video/mp4"></video>
-    <p><b>Толық видеосабақ</b> · ${name} · ${duration}</p>
+  return `<section class="card video-lesson" id="video"><h3>Видео сабақ</h3>
+    <p>${name} · ${duration}</p>
     ${prompt ? `<p class="lesson-detail">${prompt}</p>` : ""}
     <a class="primary video-open" href="https://www.youtube.com/watch?v=${id}">▶ YouTube-та көру</a>
     ${/^https?:$/.test(location.protocol) ? `<iframe loading="lazy" title="${name} — YouTube видеосабағы" src="https://www.youtube-nocookie.com/embed/${id}" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` : ''}</section>`;
@@ -62,7 +59,7 @@ const practice = {
   },
   'Қаратпа сөз': {
     claim:'Қаратпа сөз сөйлемнің ортасында келсе, екі жағынан үтір қойылады.',truth:true,why:'«Бүгін, Айша, кезек сенде» сөйлемінде сөйлеуші Айшаға тіл қатып тұр. Екі үтір қаратпа сөздің шегін көрсетеді.',
-    find:'«Аружан, ертең кітапханаға келші» сөйлемінен қаратпа сөзді тап.',words:['ертең','Аружан','кітапханаға','келші'],pick:'Аружан',hint:'Сөйлеуші кімге тіл қатып тұр?',
+    find:'«Ей, Аружан, есікті жапшы!» сөйлеміндегі қаратпа сөз қайсы?',words:['Ей','Аружан','есікті','жапшы'],pick:'Аружан',hint:'Аружан — сөйлеуші тіл қатып тұрған адам. «Ей» — одағай.',
     goal:'Қаратпа сөзді танып, оған қатысты үтірді дұрыс қою.',criterion:'Сөздің кімге арналғанын анықтап, үтірдің орнын түсіндіреді.'
   }
 };
@@ -71,14 +68,14 @@ function lessonExercises(l) {
   const name=l[2], x=practice[name], examples=explanations[name];
   return [
     {id:'truth',type:'truth',prompt:x.claim,answer:String(x.truth),note:x.why},
-    {id:'word',type:'choice',prompt:x.find,options:x.words,answer:x.pick,note:x.hint},
+    {id:name==='Қаратпа сөз'?'address-word':'word',type:'choice',prompt:x.find,options:x.words,answer:x.pick,note:x.hint},
     {id:'written',type:'open',prompt:examples[2],note:examples[3]},
-    ...morePractice[name]
+    ...morePractice[name].slice(0,5)
   ];
 }
 function practiceBlock(l) {
   const items=lessonExercises(l);
-  return `<section class="card" id="practice">${head('book','Тәжірибелік тапсырмалар')}
+  return `<section class="card" id="practice">${head('book','Тапсырма')}
     ${items.map((item,index)=>{
       const label={truth:'Дұрыс па, бұрыс па?',choice:'Дұрыс жауапты тап',open:'Ашық сұрақ'}[item.type];
       const options=item.type==='truth'?['Дұрыс','Бұрыс']:item.options;
@@ -111,18 +108,18 @@ function bindExercises(l, state, storeKey) {
 }
 function planBlock(l) {
   const x=practice[l[2]];
-  return `<section class="card" id="plan"><details><summary>Қысқа мерзімді жоспар (ҚМЖ)</summary>
+  return `<section class="card" id="plan"><details open><summary>Қысқа мерзімді жоспар (ҚМЖ)</summary>
     <h4>${grade}-сынып · ${l[2]}</h4><p><b>Сабақ мақсаты.</b> ${x.goal}</p>
     <p><b>Бағалау критерийі.</b> ${x.criterion}</p>
     <p><b>Сабақтың басы · 5 минут.</b> Мұғалім «${l[4]}» мысалын көрсетеді. Оқушылар таныс сөздер мен құрылымдарды атайды.</p>
     <p><b>Түсіндіру · 15 минут.</b> Оқушылар видеосабақты қарап, мұғаліммен бірге мысалды талдайды. Тақтаға «${l[5]}» және «${l[7]}» бөліктерін жазып, әрқайсысының қызметін анықтайды.</p>
-    <p><b>Бекіту · 15 минут.</b> Оқушы 10 тапсырманы орындайды. Жұбына сөзді неге таңдағанын түсіндіріп, жазбаша жауабын үлгімен салыстырады.</p>
+    <p><b>Бекіту · 15 минут.</b> Оқушы 8 тапсырманы орындайды. Жұбына сөзді неге таңдағанын түсіндіріп, жазбаша жауабын үлгімен салыстырады.</p>
     <p><b>Қорытынды · 5 минут.</b> Мұғалім жауаптарды бағалау критерийі бойынша талдайды. Оқушы сабақты бағалап, қай тұсына тағы мысал қажет екенін жазады.</p>
     <p><b>Саралау.</b> Қолдау қажет болса, мұғалім «${x.hint}» деген бағыт береді. Ерте аяқтаған оқушы ережеге өз мысалын келтіреді.</p>
     <p><b>Ресурстар.</b> Сабақ мәтіні, бейнесабақ, тапсырмалар және дәптер.</p></details></section>`;
 }
 function reviewBlock(){
-  return `<form class="card" id="review">${head('list','Сабақ туралы пікір')}
+  return `<form class="card" id="review">${head('list','Кері байланыс')}
     <fieldset><legend>Сабақ ұнады ма?</legend><p>1 — ұнамады, 5 — өте ұнады.</p>
     ${[1,2,3,4,5].map(i=>`<label class="rating"><input type="radio" name="rating" value="${i}" required> ${i}</label>`).join('')}</fieldset>
     <label for="comment">Сабақта не жетіспеді? Қандай ұсынысың бар?</label>
@@ -175,18 +172,22 @@ function bindActivities(){
 }
 
 const tutorChats=new Map();
+const pendingChats=new Set();
 function tutorCard(l){
   return `<section class="card tutor" id="tutor"><header class="tutor-head"><div class="tutor-photo" role="img" aria-label="Айдана ұстаздың портреті"></div><div><small>Қазақ тілі мұғалімі</small><h2>Айдана ұстаз</h2><p>${l[2]}</p></div></header>
-  <div class="tutor-panel"><h3>Ұстазбен сұхбат</h3><div class="tutor-log" role="log" aria-label="Сұхбат" aria-live="polite"></div>
+  <div class="tutor-panel"><h3>Чат</h3><div class="tutor-log" role="log" aria-label="Сұхбат" aria-live="polite"></div>
   <div class="tutor-prompts">${['Ережені түсіндірші','Мысал келтірші','Жауабымды қалай тексеремін?'].map(q=>`<button class="chip" type="button">${q}</button>`).join(' ')}</div>
-  <form><label for="tutor-query">Тақырып бойынша сұрағың</label><textarea id="tutor-query" rows="2" maxlength="600" required placeholder="Мысалы, 4-тапсырманы түсіндірші"></textarea><button class="primary">Жіберу</button></form></div></section>`;
+  <form><label for="tutor-query">Сұрағыңды жаз</label><textarea id="tutor-query" rows="2" maxlength="600" required placeholder="Мысалы, «Аружан, есікті жапшы!» сөйлемін талдашы"></textarea><button class="primary">Жіберу</button><p class="reply" role="status"></p></form></div></section>`;
 }
 function lessonReply(l,query){
   const title=l[2],text=query.toLocaleLowerCase('kk'),notes=explanations[title],tasks=lessonExercises(l);
+  if(/ей[,! ]+есікті\s+жап/u.test(text)&&/қаратпа/u.test(text)){
+    return '«Ей, есікті жап!» сөйлемінде қаратпа сөз жоқ. «Ей» — одағай. «Ей, Аружан, есікті жап!» десек, «Аружан» қаратпа сөз болады, өйткені сөйлеуші Аружанға тіл қатып тұр.';
+  }
   const num=text.match(/(?:тапсырма\s*[№#]?\s*(\d+)|(\d+)\s*[-–.)]?\s*(?:ші|шы|інші|ыншы)?\s*тапсырма)/);
   if(num){
     const task=tasks[Number(num[1]||num[2])-1];
-    return task?task.prompt+'\n\n'+task.note:'Осы сабақта 1–10 аралығындағы тапсырманы таңда.';
+    return task?task.prompt+'\n\n'+task.note:'Осы сабақта 1–8 аралығындағы тапсырманы таңда.';
   }
   if(/тексер|қалай таб|қалай ажырат/.test(text))return practice[title].criterion+' '+practice[title].hint+'\n\n'+notes[1];
   if(/мысал|пример/.test(text))return 'Мына сөйлемді қарастырайық: «'+l[4]+'»\n\n'+notes[1];
@@ -205,26 +206,77 @@ function lessonReply(l,query){
 }
 function bindTutor(l){
   const card=document.getElementById('tutor'),log=card.querySelector('.tutor-log'),input=card.querySelector('textarea');
-  const messages=tutorChats.get(key)||[['Айдана ұстаз','Сәлем! Бүгін «'+l[2]+'» тақырыбын бірге талдаймыз. Қай тұсын түсіндіріп берейін?']];
-  tutorChats.set(key,messages);
-  function show([who,says]){
+  const chatKey=key;
+  card.dataset.chatKey=chatKey;
+  const messages=tutorChats.get(chatKey)||[['Айдана ұстаз','Сәлем! Сұрақ қой немесе өз сөйлеміңді талдауға жібер.']];
+  tutorChats.set(chatKey,messages);
+  function show([who,says],target=log){
     const bubble=document.createElement('div');bubble.className='bubble'+(who==='Сен'?' mine':'');
     const by=document.createElement('strong'),body=document.createElement('p');by.textContent=who;body.textContent=says;
-    bubble.append(by,body);log.append(bubble);log.scrollTop=log.scrollHeight;
+    bubble.append(by,body);target.append(bubble);target.scrollTop=target.scrollHeight;
   }
-  messages.forEach(show);
-  function send(value){
-    const q=value.trim();if(!q)return;
-    const pair=[['Сен',q],['Айдана ұстаз',lessonReply(l,q)]];
-    messages.push(...pair);pair.forEach(show);input.value='';
+  messages.forEach(message=>show(message));
+  const status=card.querySelector('[role="status"]');
+  const form=card.querySelector('form');
+  const submit=form.querySelector('button');
+  const prompts=[...card.querySelectorAll('.tutor-prompts button')];
+  if(pendingChats.has(chatKey)){
+    for(const button of [submit,...prompts])button.disabled=true;
+    status.textContent='Жауап жазылып жатыр…';
   }
-  card.querySelector('form').onsubmit=e=>{e.preventDefault();send(input.value)};
-  card.querySelectorAll('.tutor-prompts button').forEach(b=>b.onclick=()=>send(b.textContent));
+  async function send(value){
+    const query=value.trim();
+    if(!query||submit.disabled)return;
+    const user=['Сен',query];
+    messages.push(user);
+    show(user);
+    pendingChats.add(chatKey);
+    input.value='';
+    for(const button of [submit,...prompts])button.disabled=true;
+    status.textContent='Жауап жазылып жатыр…';
+    let answer, notice='';
+    try{
+      const response=await fetch('/api/chat',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          grade,
+          topic:l[2],
+          exercises:lessonExercises(l).map((task,index)=>
+            (index+1)+'. '+task.prompt+' '+task.note).join('\n'),
+          messages:messages.slice(1).slice(-9).map(([who,content])=>({
+            role:who==='Сен'?'user':'assistant',content:content.slice(0,2400)
+          }))
+        })
+      });
+      const data=await response.json();
+      if(!response.ok||!data.answer)throw new Error(data.error);
+      answer=data.answer;
+    }catch(error){
+      notice=error.message && /^[А-ЯӘІҚҢҒҮҰӨҺ]/u.test(error.message)
+        ? error.message : 'ЖИ чатына қосылу мүмкін болмады.';
+      answer=lessonReply(l,query);
+    }
+    const reply=['Айдана ұстаз',answer];
+    messages.push(reply);
+    pendingChats.delete(chatKey);
+    const mounted=document.querySelector('#tutor[data-chat-key="'+chatKey+'"]');
+    if(mounted){
+      show(reply,mounted.querySelector('.tutor-log'));
+      mounted.querySelector('[role="status"]').textContent=notice;
+      mounted.querySelectorAll('button').forEach(button=>button.disabled=false);
+    }
+  }
+  form.onsubmit=e=>{e.preventDefault();send(input.value)};
+  prompts.forEach(b=>b.onclick=()=>send(b.textContent));
 }
 
 function study(){let l=lesson;const [rule, analysis]=explanations[l[2]];let done=read('read',[]).includes(key);
-content.innerHTML='<section class="hero"><div class="heroText"><span class="pill">'+icon('book')+' Ағымдағы сабақ</span><h2>'+l[2]+'</h2><div class="meta">'+grade+'-сынып　·　'+l[1]+'　·　'+icon('clock')+' 5 мин</div></div><div class="boardarea" aria-hidden="true"><div class="board">'+(alt?'Қаратпа сөз':({5:'Зат есім',6:'Туынды сөз',7:'Сабақтас құрмалас',8:'Сөйлем мүшелері',9:'Салалас құрмалас'})[grade])+'<div class="branch">↙　　 ↘</div><div class="leaves"><i>'+l[6].replace(' сөйлем','')+'</i><i>'+l[8].replace(' сөйлем','')+'</i></div></div></div></section><div class="grid"><div><section class="card">'+head('book','Сабақ түсіндірмесі')+'<p>'+l[3]+'</p><p class="lesson-detail">'+rule+'</p><div class="example"><small>Мысал</small>'+l[4]+'</div><div class="tags"><div><small>'+l[6]+'</small><b>'+l[5]+'</b></div><div><small>'+l[8]+'</small><b>'+l[7]+'</b></div></div><h4>Мысалды талдайық</h4><p>'+analysis+'</p>'+videoLesson(l[2])+'</section>'+tutorCard(l)+practiceBlock(l)+'<section class="card"><button id="learned" class="primary" '+(done?'disabled':'')+'>'+(done?'✓ Сабақ оқылды':'Оқып болдым')+'</button></section>'+planBlock(l)+reviewBlock()+'</div><div><section class="card">'+head('list','Оқу жоспары')+[['Ережені оқы','Тақырыппен таныс'],['Мысалды талда','Бөліктердің байланысын анықта'],['Тапсырмаларды орында','Жауабыңды жазып, үлгімен салыстыр']].map(([a,b],i)=>'<div class="line"><b class="num">'+(i+1)+'</b><div><b>'+a+'</b><small>'+b+'</small></div></div>').join('')+'</section><section class="card">'+topic()+'</section></div></div>';
-content.insertAdjacentHTML('afterbegin','<div class="lesson-jumps"><button class="chip" data-jump="tutor">Ұстаздан сұрау</button> <button class="chip" data-jump="practice">Тапсырмалар</button> <button class="chip" data-jump="plan">ҚМЖ</button> <button class="chip" data-jump="review">Сабақты бағалау</button></div>');
+content.innerHTML='<section class="hero"><div class="heroText"><span class="pill">'+icon('book')+' Ағымдағы сабақ</span><h2>'+l[2]+'</h2><div class="meta">'+grade+'-сынып　·　'+l[1]+'　·　'+icon('clock')+' 5 мин</div></div><div class="boardarea" aria-hidden="true"><div class="board">'+(alt?'Қаратпа сөз':({5:'Зат есім',6:'Туынды сөз',7:'Сабақтас құрмалас',8:'Сөйлем мүшелері',9:'Салалас құрмалас'})[grade])+'<div class="branch">↙　　 ↘</div><div class="leaves"><i>'+l[6].replace(' сөйлем','')+'</i><i>'+l[8].replace(' сөйлем','')+'</i></div></div></div></section><div class="grid"><div>'+planBlock(l)+'<section class="card" id="explanation">'+head('book','Сабақты түсіндіру')+'<p>'+l[3]+'</p><p class="lesson-detail">'+rule+'</p><div class="example"><small>Мысал</small>'+l[4]+'</div><div class="tags"><div><small>'+l[6]+'</small><b>'+l[5]+'</b></div><div><small>'+l[8]+'</small><b>'+l[7]+'</b></div></div><h4>Мысалды талдайық</h4><p>'+analysis+'</p></section>'+videoLesson(l[2])+practiceBlock(l)+tutorCard(l)+'<section class="card"><button id="learned" class="primary" '+(done?'disabled':'')+'>'+(done?'✓ Сабақ оқылды':'Оқып болдым')+'</button></section>'+reviewBlock()+'</div><div><section class="card">'+head('list','Оқу жоспары')+[['Ережені оқы','Тақырыппен таныс'],['Мысалды талда','Бөліктердің байланысын анықта'],['Тапсырмаларды орында','Жауабыңды жазып, үлгімен салыстыр']].map(([a,b],i)=>'<div class="line"><b class="num">'+(i+1)+'</b><div><b>'+a+'</b><small>'+b+'</small></div></div>').join('')+'</section><section class="card">'+topic()+'</section></div></div>';
+const sections=[['plan','ҚМЖ'],['explanation','Сабақты түсіндіру'],['video','Видео сабақ'],
+  ['practice','Тапсырма'],['tutor','Чат'],['review','Кері байланыс']];
+content.insertAdjacentHTML('afterbegin','<div class="lesson-jumps">'+sections.map(([id,label])=>
+  '<button class="chip" data-jump="'+id+'">'+label+'</button>').join(' ')+'</div>');
 document.querySelectorAll('[data-jump]').forEach(button=>button.onclick=()=>{
   const section=document.getElementById(button.dataset.jump);
   if(button.dataset.jump==='plan')section.querySelector('details').open=true;
@@ -237,27 +289,26 @@ LanguageModel.availability(options).then(status=>{if(status!=='available'||!lear
 const ask=document.createElement('button');ask.className='option';ask.textContent='ЖИ ұстаздан қосымша мысал алу';learned.after(ask);
 ask.onclick=async()=>{ask.disabled=true;ask.textContent='Мысал дайындалып жатыр…';let session;
 try{session=await LanguageModel.create(options);let answer=await session.prompt('Қазақ тілі мұғалімі ретінде '+grade+'-сыныпқа «'+l[2]+'» тақырыбынан бір жаңа мысал беріп, оны екі сөйлеммен қазақша түсіндір.');const box=document.createElement('p');box.className='example';box.textContent=answer;ask.replaceWith(box)}catch{ask.textContent='Қайта сұрау';ask.disabled=false}finally{session?.destroy()}}}).catch(()=>{})}
-document.querySelector('#learned').onclick=()=>{save('read',[...new Set([...read('read',[]),key])]);study();setupTopic()}}
+document.querySelector('#learned').onclick=()=>{save('read',[...new Set([...read('read',[]),key])]);const button=document.querySelector('#learned');button.disabled=true;button.textContent='✓ Сабақ оқылды'}}
 let qs,pos,points,locked,scoredCount,testTitle;
 function start(topicName=''){
-  const subjects=topicName?lessons.filter(l=>l[2]===topicName):lessons;
+  const topics=[...lessons,extra];
+  const subjects=topicName?topics.filter(l=>l[2]===topicName):topics;
+  activeTest=topicName;
   testTitle=topicName || 'Жалпы тест · Қазақ тілі грамматикасы';
-  qs=subjects.flatMap(l=>{
-    const original=l[9].map((q,i)=>[...q,...distractors[l[2]][i]]);
-    return [...original,...moreQuestions[l[2]]].map(item=>({item,lesson:l}));
-  });
+  qs=subjects.flatMap(l=>moreQuestions[l[2]].map(item=>({item,lesson:l})));
   scoredCount=qs.length;
   pos = 0;
   points = 0;
   locked = false;
   question();
 }
-function question(){locked=false;let q=qs[pos].item;content.innerHTML='<section class="card" style="margin-top:24px"><label>Тестті таңда <select id="testTopic"><option value="">Барлық тақырып · 50 сұрақ</option>'+lessons.map(l=>'<option>'+l[2]+'</option>').join('')+'</select></label><h3>'+qs[pos].lesson[2]+'</h3><hr style="border:0;border-top:1px solid #dde3da;margin:22px 0"><small>'+ (pos<scoredCount?'Сұрақ '+(pos+1)+' / '+scoredCount:'Қосымша жаттығу')+'</small><h2>'+q[0]+'</h2><div id="choices"></div><div id="feedback" aria-live="polite"></div></section>';
+function question(){locked=false;let q=qs[pos].item;content.innerHTML='<section class="card" style="margin-top:24px"><label>Тестті таңда <select id="testTopic"><option value="">Барлық тақырып · 48 сұрақ</option>'+[...lessons,extra].map(l=>'<option>'+l[2]+'</option>').join('')+'</select></label><h3>'+qs[pos].lesson[2]+'</h3><hr style="border:0;border-top:1px solid #dde3da;margin:22px 0"><small>'+ (pos<scoredCount?'Сұрақ '+(pos+1)+' / '+scoredCount:'Қосымша жаттығу')+'</small><h2>'+q[0]+'</h2><div id="choices"></div><div id="feedback" aria-live="polite"></div></section>';
 const picker=document.querySelector('#testTopic');
-picker.value=scoredCount===10?testTitle:'';
+picker.value=activeTest;
 picker.onchange=()=>start(picker.value);
 let choices=[1,2,3].map(i=>({i,r:Math.random()})).sort((a,b)=>a.r-b.r);for(let c of choices){let b=document.createElement('button');b.className='option';b.textContent=q[c.i];document.querySelector('#choices').append(b);b.onclick=()=>answer(c.i)}}
-function answer(i){if(locked)return;locked=true;const {item:q,lesson:subject}=qs[pos],ok=i===1;
+function answer(i){if(locked)return;locked=true;const {item:q}=qs[pos],ok=i===1;
 if(ok && pos<scoredCount)points++;
 document.querySelectorAll('#choices .option').forEach(button=>{
   button.disabled=true;
@@ -265,15 +316,15 @@ document.querySelectorAll('#choices .option').forEach(button=>{
   if(!ok && button.textContent===q[i])button.classList.add('incorrect-choice');
 });
 const explanation = ok ? q[4] : '<p><strong>Сенің жауабың</strong> · '+q[i]+'</p>'+(q[i+3]?'<p>'+q[i+3]+'</p>':'')+'<p><strong>Дұрыс жауап</strong> · '+q[1]+'</p><p>'+q[4]+'</p>';
-document.querySelector('#feedback').innerHTML='<div class="'+(ok?'right':'wrong')+'"><b>'+(ok?'Дұрыс жауап!':'Қатені талдайық')+'</b><br>'+explanation+'</div><button class="primary" id="next">'+(pos+1<qs.length?'Келесі тапсырма':'Нәтижені көру')+'</button>';document.querySelector('#next').onclick=()=>{pos++;if(pos<qs.length)return question();let history=read('history',[]);history.push({key,grade,title:testTitle,points,total:scoredCount,date:Date.now()});save('history',history);content.innerHTML='<section class="card" style="margin-top:24px">'+head('chart','Тест аяқталды')+'<h2>'+points+' / '+scoredCount+' дұрыс жауап</h2><p>Нәтижең сақталды.</p>'+link('progress','Прогресті көру')+'</section>'}}
+document.querySelector('#feedback').innerHTML='<div class="'+(ok?'right':'wrong')+'"><b>'+(ok?'Дұрыс жауап!':'Қатені талдайық')+'</b><br>'+explanation+'</div><button class="primary" id="next">'+(pos+1<qs.length?'Келесі тапсырма':'Нәтижені көру')+'</button>';document.querySelector('#next').onclick=()=>{pos++;if(pos<qs.length)return question();let history=read('history',[]);const resultGrade=activeTest?qs[0].lesson[0]:grade;history.push({key:resultGrade+'-'+Number(activeTest===extra[2]),grade:resultGrade,title:testTitle,points,total:scoredCount,date:Date.now()});save('history',history);content.innerHTML='<section class="card" style="margin-top:24px">'+head('chart','Тест аяқталды')+'<h2>'+points+' / '+scoredCount+' дұрыс жауап</h2><p>Нәтижең сақталды.</p>'+link('progress','Прогресті көру')+'</section>'}}
 function progress(){let h=read('history',[]).filter(x=>x.grade===grade).reverse(),n=read('read',[]).filter(k=>k.startsWith(grade+'-')).length,p=h.length?Math.round(h.reduce((s,x)=>s+x.points/(x.total||3),0)/h.length*100):0;content.innerHTML='<div class="stats" style="margin-top:24px">'+[['Оқылған сабақ',n+' / 2'],['Тапсырылған тест',h.length],['Орташа нәтиже',h.length?p+'%':'—']].map(x=>'<div class="card"><small>'+x[0]+'</small><strong>'+x[1]+'</strong></div>').join('')+'</div><section class="card">'+head('book','Сабақтарды меңгеру')+'<div class="progress"><i style="width:'+n*50+'%"></i></div>'+link('index','Сабақтарға өту')+'</section><section class="card">'+head('chart','Тест нәтижелері')+(h.length?h.map(x=>'<div class="line"><div><b>'+x.title+'</b><small>'+new Date(x.date).toLocaleString('kk-KZ')+'</small></div><b style="margin-left:auto">'+x.points+' / '+(x.total||3)+'</b></div>').join(''):'<p>Бұл сынып бойынша алғашқы тестіңді тапсырған соң, нәтижең осында көрінеді.</p>'+link('test','Тест тапсыру'))+'</section>'}
 function world(){
   app.innerHTML=`<div class="atlas"><header class="atlas-head"><a href="#index" class="atlas-logo">${icon('book')} BolashaqUstaz</a><nav aria-label="Басты мәзір"><a href="#index" aria-current="page">Аралдар</a><a href="#test">Жалпы тест</a><a href="#progress">Прогресс</a></nav></header>
-  <main class="atlas-body"><section class="world-intro"><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>Тақырыптар аралы</h1><p>Аралды таңдап, сабаққа немесе тақырыптық тестке өт.</p></section>
+  <main class="atlas-body"><section class="world-intro"><div class="eyebrow">ҚАЗАҚ ТІЛІ</div><h1>Қазақ тілі пәнінен 5–9-сыныптарға арналған күрделі тақырыптар</h1><p>Сыныпты таңдап, сабаққа немесе тақырыптық тестке өт.</p></section>
   <div class="sky-map"><span class="compass" aria-hidden="true">✧</span><div class="constellation" aria-hidden="true"></div>
   <span class="sailboat" aria-hidden="true"><i></i></span>
   ${lessons.map((l,i)=>`<button class="island i${i}" data-island="${i}" aria-label="${l[2]}"><span class="beach" aria-hidden="true"></span><span class="island-label">${l[2]}</span></button>`).join('')}</div>
-  <section class="dock" aria-live="polite"><div><small>Таңдалған арал</small><h2 id="dock-name"></h2></div><div class="dock-actions"><a id="isle-read" class="read-link">Сабақты ашу</a><a id="isle-test" class="test-link">Тест · 10 сұрақ</a></div></section></main></div>`;
+  <section class="dock" aria-live="polite"><div><small>Таңдалған тақырып</small><h2 id="dock-name"></h2></div><div class="dock-actions"><a id="isle-read" class="read-link">Сабақты ашу</a><a id="isle-test" class="test-link">Тест · 8 сұрақ</a></div></section></main></div>`;
   const buttons=[...app.querySelectorAll('[data-island]')];
   const map=app.querySelector('.sky-map');
   const boat=map.querySelector('.sailboat');
@@ -343,7 +394,7 @@ function navigate(){
     page=islandRoute[1]==='quiz'?'test':'index';
     if(page==='test')activeTest=lesson[2];
   }else{page=currentPage();}
-  document.title=(page==='index'&&!islandRoute?'Тақырыптар аралы':pages[page][0])+' · BolashaqUstaz';
+  document.title=(page==='index'&&!islandRoute?'Қазақ тілі пәнінен 5–9-сыныптарға арналған күрделі тақырыптар':pages[page][0])+' · BolashaqUstaz';
   render();window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',navigate);
