@@ -218,10 +218,11 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
             return json(400, { error: 'Чат сұрауы жарамсыз.' });
           }
           const ollamaKey = process.env.OLLAMA_API_KEY;
-          const ollamaUrl = ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL;
+          const bridgeUrl = process.env.OLLAMA_BRIDGE_URL;
+          const ollamaUrl = bridgeUrl || (ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL);
           const model = ollamaUrl ? process.env.OLLAMA_MODEL : process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini';
-          const apiKey = ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
-          if (!model || (!ollamaUrl && !apiKey)) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
+          const apiKey = bridgeUrl ? process.env.OLLAMA_BRIDGE_TOKEN : ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
+          if (!model || ((bridgeUrl || !ollamaUrl) && !apiKey)) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
           const now = Date.now();
           let limit = chatLimits.get(account.id);
           if (!limit || limit.until <= now) {
@@ -245,7 +246,8 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
             const response = await fetch(ollamaUrl ? new URL('/api/chat', ollamaUrl) : 'https://api.openai.com/v1/chat/completions', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
-              signal: AbortSignal.timeout(ollamaUrl && !ollamaKey ? 90_000 : 25_000),
+              signal: AbortSignal.timeout(bridgeUrl || (ollamaUrl && !ollamaKey) ? 90_000 : 25_000),
+              redirect: 'error',
               body: JSON.stringify(ollamaUrl
                 ? { model, messages: chatMessages, stream: false, think: false, options: { num_predict: 700 } }
                 : { model, messages: chatMessages, max_completion_tokens: 700 })
