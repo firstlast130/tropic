@@ -189,20 +189,20 @@ function lessonReply(l,query){
     const task=tasks[Number(num[1]||num[2])-1];
     return task?task.prompt+'\n\n'+task.note:'Осы сабақта 1–8 аралығындағы тапсырманы таңда.';
   }
-  if(/тексер|қалай таб|қалай ажырат/.test(text))return practice[title].criterion+' '+practice[title].hint+'\n\n'+notes[1];
-  if(/мысал|пример/.test(text))return 'Мына сөйлемді қарастырайық: «'+l[4]+'»\n\n'+notes[1];
-  const tokens=text.match(/[\p{L}]{3,}/gu)||[];
-  const ignored=/^(деген|неге|қандай|болад|түсін|қалай|дұрыс|сұрақ|маған|тақырып|неден|үшін)/;
-  const terms=tokens.filter(t=>!ignored.test(t)).map(t=>t.slice(0,Math.min(6,t.length)));
-  const passages=[...tasks.map(t=>[t.prompt,t.note]),...(moreQuestions[title]||[]).map(q=>[q[0]+' '+q[1],q[4]]),[title,l[3]+' '+notes[0]]];
-  let best=null,score=0;
-  for(const [p,reply] of passages){
-    const hit=terms.reduce((sum,t)=>sum+(p.toLowerCase().includes(t)?t.length:0),0);
-    if(hit>score){score=hit;best=reply}
+  if(/^(?:жауабымды қалай тексеремін|жауапты қалай тексеремін|қалай тексеремін)[?!.]*$/.test(text))return practice[title].criterion+' '+practice[title].hint+'\n\n'+notes[1];
+  if(/^(?:мысал(?: келтірші| келтір| берші)?|пример)[?!.]*$/.test(text))return 'Мына сөйлемді қарастырайық: «'+l[4]+'»\n\n'+notes[1];
+  const normalize=value=>value.toLocaleLowerCase('kk').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const question=normalize(text);
+  if (/^(?:бүгін кітап оқыдым|мен бүгін кітап оқыдым)(?: сөйлемін талда(?:шы|п берші)?| сөйлемін түсіндірші)?$/.test(question)) {
+    return '«Бүгін кітап оқыдым» сөйлемінде «бүгін» — мезгіл пысықтауыш, «кітап» — тура толықтауыш, «оқыдым» — баяндауыш. Жасырын бастауыш — «мен».';
   }
-  if(score>=4)return best;
-  if(/ереже|не ол|деген|түсін|объясни/.test(text))return l[3]+'\n\n'+notes[0];
-  return 'Қай сөз немесе сөйлем қиын болды? Оны сабақтан көшіріп жаз немесе тапсырманың нөмірін көрсет. Сол мысалды бірге талдайық.';
+  const match=tasks.find(task=>normalize(task.prompt)===question);
+  if(match)return match.note;
+  const quiz=(moreQuestions[title]||[]).find(item=>normalize(item[0])===question);
+  if(quiz)return quiz[4];
+  if(/^(сәлем|сәлеметсіз бе|қайырлы күн)$/.test(question))return 'Сәлем! Дайын жауаптардан сабақтың ережесін, мысалын немесе тапсырманың түсіндірмесін ала аласың.';
+  if(/^(ережені түсіндірші|ереже|осы тақырыпты түсіндірші)$/.test(question)||question===normalize(title))return l[3]+'\n\n'+notes[0];
+  return 'Бұл сұраққа дайын жауап табылмады. Төмендегі батырмалардан ережені не мысалды таңда немесе «2-тапсырманы түсіндірші» деп жаз. Еркін сұрақтарға ЖИ қосылғанда жауап беріледі.';
 }
 function bindTutor(l){
   const card=document.getElementById('tutor'),log=card.querySelector('.tutor-log'),input=card.querySelector('textarea');
@@ -220,6 +220,7 @@ function bindTutor(l){
   const form=card.querySelector('form');
   const submit=form.querySelector('button');
   const prompts=[...card.querySelectorAll('.tutor-prompts button')];
+  if(!navigator.onLine)status.textContent='Интернет жоқ. Дайын жауаптар қолжетімді.';
   if(pendingChats.has(chatKey)){
     for(const button of [submit,...prompts])button.disabled=true;
     status.textContent='Жауап жазылып жатыр…';
@@ -236,7 +237,9 @@ function bindTutor(l){
     status.textContent='Жауап жазылып жатыр…';
     let answer, notice='';
     try{
+      if(!navigator.onLine)throw new Error('Интернет жоқ. Дайын жауап көрсетілді.');
       const response=await fetch('/api/chat',{
+        signal:AbortSignal.timeout(95_000),
         method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
@@ -244,7 +247,7 @@ function bindTutor(l){
           topic:l[2],
           exercises:lessonExercises(l).map((task,index)=>
             (index+1)+'. '+task.prompt+' '+task.note).join('\n'),
-          messages:messages.slice(1).slice(-9).map(([who,content])=>({
+          messages:messages.slice(1).filter(([, , prepared])=>!prepared).slice(-9).map(([who,content])=>({
             role:who==='Сен'?'user':'assistant',content:content.slice(0,2400)
           }))
         })
@@ -254,10 +257,10 @@ function bindTutor(l){
       answer=data.answer;
     }catch(error){
       notice=error.message && /^[А-ЯӘІҚҢҒҮҰӨҺ]/u.test(error.message)
-        ? error.message : 'ЖИ чатына қосылу мүмкін болмады.';
+        ? error.message : 'ЖИ чат қолжетімсіз. Дайын жауап көрсетілді.';
       answer=lessonReply(l,query);
     }
-    const reply=['Айдана ұстаз',answer];
+    const reply=[notice?'Дайын жауап':'Айдана ұстаз',answer,Boolean(notice)];
     messages.push(reply);
     pendingChats.delete(chatKey);
     const mounted=document.querySelector('#tutor[data-chat-key="'+chatKey+'"]');
