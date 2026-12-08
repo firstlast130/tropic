@@ -175,7 +175,7 @@ const tutorChats=new Map();
 const pendingChats=new Set();
 function tutorCard(l){
   return `<section class="card tutor" id="tutor"><header class="tutor-head"><div class="tutor-photo" role="img" aria-label="Айдана ұстаздың портреті"></div><div><small>Қазақ тілі мұғалімі</small><h2>Айдана ұстаз</h2><p>${l[2]}</p></div></header>
-  <div class="tutor-panel"><h3>Чат</h3><div class="tutor-log" role="log" aria-label="Сұхбат" aria-live="polite"></div>
+  <div class="tutor-panel"><h3>AI көмекші</h3><div class="tutor-log" role="log" aria-label="Сұхбат" aria-live="polite"></div>
   <div class="tutor-prompts">${['Ережені түсіндірші','Мысал келтірші','Жауабымды қалай тексеремін?'].map(q=>`<button class="chip" type="button">${q}</button>`).join(' ')}</div>
   <form><label for="tutor-query">Сұрағыңды жаз</label><textarea id="tutor-query" rows="2" maxlength="600" required placeholder="Мысалы, «Аружан, есікті жапшы!» сөйлемін талдашы"></textarea><button class="primary">Жіберу</button><p class="reply" role="status"></p></form></div></section>`;
 }
@@ -277,7 +277,7 @@ function bindTutor(l){
 function study(){let l=lesson;const [rule, analysis]=explanations[l[2]];let done=read('read',[]).includes(key);
 content.innerHTML='<section class="hero"><div class="heroText"><span class="pill">'+icon('book')+' Ағымдағы сабақ</span><h2>'+l[2]+'</h2><div class="meta">'+grade+'-сынып　·　'+l[1]+'　·　'+icon('clock')+' 5 мин</div></div><div class="boardarea" aria-hidden="true"><div class="board">'+(alt?'Қаратпа сөз':({5:'Зат есім',6:'Туынды сөз',7:'Сабақтас құрмалас',8:'Сөйлем мүшелері',9:'Салалас құрмалас'})[grade])+'<div class="branch">↙　　 ↘</div><div class="leaves"><i>'+l[6].replace(' сөйлем','')+'</i><i>'+l[8].replace(' сөйлем','')+'</i></div></div></div></section><div class="grid"><div>'+planBlock(l)+'<section class="card" id="explanation">'+head('book','Сабақты түсіндіру')+'<p>'+l[3]+'</p><p class="lesson-detail">'+rule+'</p><div class="example"><small>Мысал</small>'+l[4]+'</div><div class="tags"><div><small>'+l[6]+'</small><b>'+l[5]+'</b></div><div><small>'+l[8]+'</small><b>'+l[7]+'</b></div></div><h4>Мысалды талдайық</h4><p>'+analysis+'</p></section>'+videoLesson(l[2])+practiceBlock(l)+tutorCard(l)+'<section class="card"><button id="learned" class="primary" '+(done?'disabled':'')+'>'+(done?'✓ Сабақ оқылды':'Оқып болдым')+'</button></section>'+reviewBlock()+'</div><div><section class="card">'+head('list','Оқу жоспары')+[['Ережені оқы','Тақырыппен таныс'],['Мысалды талда','Бөліктердің байланысын анықта'],['Тапсырмаларды орында','Жауабыңды жазып, үлгімен салыстыр']].map(([a,b],i)=>'<div class="line"><b class="num">'+(i+1)+'</b><div><b>'+a+'</b><small>'+b+'</small></div></div>').join('')+'</section><section class="card">'+topic()+'</section></div></div>';
 const sections=[['plan','ҚМЖ'],['explanation','Сабақты түсіндіру'],['video','Видео сабақ'],
-  ['practice','Тапсырма'],['tutor','Чат'],['review','Кері байланыс']];
+  ['practice','Тапсырма'],['tutor','AI көмекші'],['review','Кері байланыс']];
 content.insertAdjacentHTML('afterbegin','<div class="lesson-jumps">'+sections.map(([id,label])=>
   '<button class="chip" data-jump="'+id+'">'+label+'</button>').join(' ')+'</div>');
 document.querySelectorAll('[data-jump]').forEach(button=>button.onclick=()=>{

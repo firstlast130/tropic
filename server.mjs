@@ -151,6 +151,10 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
   ]);
   const attempts = new Map();
   const chatLimits = new Map();
+  const workerToken = process.env.OLLAMA_BRIDGE_TOKEN;
+  let workerSeen = 0;
+  let workerJob;
+  const workerPath = '/api/ollama-worker';
   const registrations = new Map();
   const findSession = db.prepare('SELECT a.id, a.login, a.role FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.expires > ?');
   const deleteSession = db.prepare('DELETE FROM sessions WHERE token = ?');
@@ -176,6 +180,29 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
       res.end(JSON.stringify(value));
     };
     try {
+      if (path === workerPath) {
+        const supplied = Buffer.from(req.headers.authorization || '');
+        const expected = Buffer.from('Bearer ' + workerToken);
+        if (!workerToken || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return json(401, {});
+        if (req.method === 'GET') {
+          workerSeen = Date.now();
+          if (!workerJob || workerJob.sent) return json(200, { job: null });
+          workerJob.sent = true;
+          return json(200, { job: { id: workerJob.id, messages: workerJob.messages } });
+        }
+        if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') return json(405, {});
+        let body = '';
+        for await (const chunk of req.setEncoding('utf8')) {
+          body += chunk;
+          if (body.length > 12_000) return json(413, {});
+        }
+        let result;
+        try { result = JSON.parse(body); } catch { return json(400, {}); }
+        if (!workerJob?.sent || workerJob.id !== result?.id) return json(404, {});
+        workerSeen = Date.now();
+        workerJob.finish(typeof result.answer === 'string' ? result.answer.trim().slice(0, 8000) : '');
+        return json(200, {});
+      }
       const account = sessionKey && await findSession.get(sessionKey, Date.now());
       if (req.method === 'GET' && path === '/api/session') return json(200, { account: account || null });
       if (path === '/api/progress' && !account) return json(401, { error: 'Аккаунтқа кір.' });
@@ -218,11 +245,10 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
             return json(400, { error: 'Чат сұрауы жарамсыз.' });
           }
           const ollamaKey = process.env.OLLAMA_API_KEY;
-          const bridgeUrl = process.env.OLLAMA_BRIDGE_URL;
-          const ollamaUrl = bridgeUrl || (ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL);
+          const ollamaUrl = ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL;
           const model = ollamaUrl ? process.env.OLLAMA_MODEL : process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini';
-          const apiKey = bridgeUrl ? process.env.OLLAMA_BRIDGE_TOKEN : ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
-          if (!model || ((bridgeUrl || !ollamaUrl) && !apiKey)) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
+          const apiKey = ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
+          if (!workerToken && (!model || (!ollamaUrl && !apiKey))) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
           const now = Date.now();
           let limit = chatLimits.get(account.id);
           if (!limit || limit.until <= now) {
@@ -237,16 +263,36 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
               content: `Сен Айдана атты қазақ тілі бойынша ЖИ көмекшісісің. Оқушы ${grade}-сыныпта. Ағымдағы сабақ: ${topic}.
 Қазақ тілі бойынша еркін қойылған сұрақтарға түсінікті қазақша жауап бер. Алдыңғы сұрақтар мен жауаптарды ескер.
 Оқушы өз сөйлемін жазса, дәл сол сөйлемді талда. Жауапты атап, себебін түсіндір және қажет болса жаңа мысал бер.
+Сөйлем мүшелерін талдағанда әр сөздің сұрағы мен қызметін ажырат. «Бүгін кітап оқыдым» сөйлемінде «бүгін» — мезгіл пысықтауыш, «кітап» — тура толықтауыш, «оқыдым» — баяндауыш, жасырын бастауыш — «мен».
 Мысалы, «Ей, Аружан, есікті жапшы!» сөйлемінде «Аружан» — қаратпа сөз, «Ей» — одағай.
 Өзге оқу тақырыптары мен жалпы сұрақтарға да оқушының жасына сай түсінікті жауап бер. Есім, байланыс ақпараты сияқты жеке деректерді сұрама. Жауапты қарапайым мәтінмен жаз.`
             }, ...(exercises ? [{
               role: 'user',
               content: 'Ағымдағы сабақтағы тапсырмалар және түсіндірмелер. Мұны тапсырма нөмірі аталғанда анықтамалық мәтін ретінде пайдалан.\n'+exercises
             }] : []), ...messages.map(({ role, content }) => ({ role, content }))];
+            if (workerToken) {
+              if (workerJob) return json(503, { error: 'AI көмекші басқа сұраққа жауап беріп жатыр. Сәлден соң қайта жібер.' });
+              if (Date.now() - workerSeen > 30_000) return json(503, { error: 'Ollama қосулы емес. Қолжетімді болса, дайын жауап көрсетіледі.' });
+              const answer = await new Promise(resolve => {
+                const finish = value => {
+                  clearTimeout(timer);
+                  res.off('close', cancel);
+                  workerJob = undefined;
+                  resolve(value);
+                };
+                const cancel = () => finish('');
+                const timer = setTimeout(cancel, 87_000);
+                res.once('close', cancel);
+                workerJob = { id: randomBytes(16).toString('hex'), messages: chatMessages, sent: false, finish };
+              });
+              if (res.destroyed) return;
+              if (answer) return json(200, { answer });
+              return json(502, { error: 'Ollama жауап бере алмады. Қолжетімді болса, дайын жауап көрсетіледі.' });
+            }
             const response = await fetch(ollamaUrl ? new URL('/api/chat', ollamaUrl) : 'https://api.openai.com/v1/chat/completions', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
-              signal: AbortSignal.timeout(bridgeUrl || (ollamaUrl && !ollamaKey) ? 90_000 : 25_000),
+              signal: AbortSignal.timeout(ollamaUrl && !ollamaKey ? 90_000 : 25_000),
               redirect: 'error',
               body: JSON.stringify(ollamaUrl
                 ? { model, messages: chatMessages, stream: false, think: false, options: { num_predict: 700 } }
