@@ -152,6 +152,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
   const attempts = new Map();
   const chatLimits = new Map();
   const workerToken = process.env.OLLAMA_BRIDGE_TOKEN;
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
   let workerSeen = 0;
   let workerJob;
   const workerPath = '/api/ollama-worker';
@@ -245,10 +246,12 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
             return json(400, { error: 'Чат сұрауы жарамсыз.' });
           }
           const ollamaKey = process.env.OLLAMA_API_KEY;
-          const ollamaUrl = ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL;
-          const model = ollamaUrl ? process.env.OLLAMA_MODEL : process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini';
-          const apiKey = ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY;
-          if (!workerToken && (!model || (!ollamaUrl && !apiKey))) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
+          const useWorker = !geminiKey && workerToken;
+          const ollamaUrl = geminiKey ? null : ollamaKey ? 'https://ollama.com' : process.env.OLLAMA_BASE_URL;
+          const model = geminiKey ? process.env.GEMINI_MODEL || 'gemini-2.5-flash-lite'
+            : ollamaUrl ? process.env.OLLAMA_MODEL : process.env.OPENAI_CHAT_MODEL || 'gpt-4.1-mini';
+          const apiKey = geminiKey || (ollamaUrl ? ollamaKey : process.env.OPENAI_API_KEY);
+          if (!useWorker && (!model || (!ollamaUrl && !apiKey))) return json(503, { error: 'ЖИ чат әзірге қосылмаған. Сабақ бойынша дайын көмек көрсетілді.' });
           const now = Date.now();
           let limit = chatLimits.get(account.id);
           if (!limit || limit.until <= now) {
@@ -270,7 +273,7 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
               role: 'user',
               content: 'Ағымдағы сабақтағы тапсырмалар және түсіндірмелер. Мұны тапсырма нөмірі аталғанда анықтамалық мәтін ретінде пайдалан.\n'+exercises
             }] : []), ...messages.map(({ role, content }) => ({ role, content }))];
-            if (workerToken) {
+            if (useWorker) {
               if (workerJob) return json(503, { error: 'AI көмекші басқа сұраққа жауап беріп жатыр. Сәлден соң қайта жібер.' });
               if (Date.now() - workerSeen > 30_000) return json(503, { error: 'Ollama қосулы емес. Қолжетімді болса, дайын жауап көрсетіледі.' });
               const answer = await new Promise(resolve => {
@@ -289,21 +292,24 @@ if (command === 'add-teacher' || command === 'set-teacher-password') {
               if (answer) return json(200, { answer });
               return json(502, { error: 'Ollama жауап бере алмады. Қолжетімді болса, дайын жауап көрсетіледі.' });
             }
-            const response = await fetch(ollamaUrl ? new URL('/api/chat', ollamaUrl) : 'https://api.openai.com/v1/chat/completions', {
+            const endpoint = geminiKey ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+              : ollamaUrl ? new URL('/api/chat', ollamaUrl) : 'https://api.openai.com/v1/chat/completions';
+            const response = await fetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...(apiKey && { Authorization: 'Bearer ' + apiKey }) },
               signal: AbortSignal.timeout(ollamaUrl && !ollamaKey ? 90_000 : 25_000),
               redirect: 'error',
               body: JSON.stringify(ollamaUrl
                 ? { model, messages: chatMessages, stream: false, think: false, options: { num_predict: 700 } }
-                : { model, messages: chatMessages, max_completion_tokens: 700 })
+                : { model, messages: chatMessages, max_completion_tokens: 700, ...(geminiKey && { reasoning_effort: 'low' }) })
             });
             if (response.ok) {
               const result = await response.json();
               const answer = (ollamaUrl ? result.message?.content : result.choices?.[0]?.message?.content)?.trim();
               if (answer) return json(200, { answer });
             }
-            console.warn('Tutor API returned status', response.status);
+            console.warn(geminiKey ? 'Gemini API returned status' : 'Tutor API returned status', response.status);
+            if (geminiKey && response.status === 429) return json(429, { error: 'Gemini сұрау лимитіне жетті. Кейінірек қайталап көр.' });
           } catch (error) {
             console.warn('Tutor API request failed:', error.name);
           }

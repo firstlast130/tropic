@@ -179,6 +179,20 @@ function tutorCard(l){
   <div class="tutor-prompts">${['Ережені түсіндірші','Мысал келтірші','Жауабымды қалай тексеремін?'].map(q=>`<button class="chip" type="button">${q}</button>`).join(' ')}</div>
   <form><label for="tutor-query">Сұрағыңды жаз</label><textarea id="tutor-query" rows="2" maxlength="600" required placeholder="Мысалы, «Аружан, есікті жапшы!» сөйлемін талдашы"></textarea><button class="primary">Жіберу</button><p class="reply" role="status"></p></form></div></section>`;
 }
+function arithmeticReply(query){
+  const expression=query.match(/^\s*([+-]?\d{1,7})\s*([+−×÷*\/-])\s*([+-]?\d{1,7})\s*[?=]?\s*$/u);
+  if(!expression)return '';
+  const [,left,op,right]=expression;
+  const a=Number(left),b=Number(right);
+  if((op==='/'||op==='÷')&&b===0)return 'Нөлге бөлуге болмайды.';
+  const result=op==='+'?a+b:op==='-'||op==='−'?a-b:op==='*'||op==='×'?a*b:a/b;
+  return left+' '+op+' '+right+' = '+result;
+}
+function knownSentenceReply(query){
+  const text=query.toLocaleLowerCase('kk').replace(/[^\p{L}]+/gu,' ').trim();
+  if(!/^жаңбыр жауды(?: (?:деген|дегер) сөйлемді талда(?:шы|п берші)?| сөйлемін талда(?:шы|п берші)?)?$/.test(text))return '';
+  return '«Жаңбыр жауды» — жай хабарлы сөйлем. «Жаңбыр» — бастауыш (не жауды?), «жауды» — баяндауыш (жаңбыр не істеді?).';
+}
 function lessonReply(l,query){
   const title=l[2],text=query.toLocaleLowerCase('kk'),notes=explanations[title],tasks=lessonExercises(l);
   if(/ей[,! ]+есікті\s+жап/u.test(text)&&/қаратпа/u.test(text)){
@@ -193,6 +207,7 @@ function lessonReply(l,query){
   if(/^(?:мысал(?: келтірші| келтір| берші)?|пример)[?!.]*$/.test(text))return 'Мына сөйлемді қарастырайық: «'+l[4]+'»\n\n'+notes[1];
   const normalize=value=>value.toLocaleLowerCase('kk').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   const question=normalize(text);
+
   if (/^(?:бүгін кітап оқыдым|мен бүгін кітап оқыдым)(?: сөйлемін талда(?:шы|п берші)?| сөйлемін түсіндірші)?$/.test(question)) {
     return '«Бүгін кітап оқыдым» сөйлемінде «бүгін» — мезгіл пысықтауыш, «кітап» — тура толықтауыш, «оқыдым» — баяндауыш. Жасырын бастауыш — «мен».';
   }
@@ -231,6 +246,16 @@ function bindTutor(l){
     const user=['Сен',query];
     messages.push(user);
     show(user);
+    const calculation=arithmeticReply(query);
+    const prepared=calculation||knownSentenceReply(query);
+    if(prepared){
+      const reply=[calculation?'Есептегіш':'Дайын талдау',prepared,true];
+      messages.push(reply);
+      show(reply);
+      input.value='';
+      status.textContent='';
+      return;
+    }
     pendingChats.add(chatKey);
     input.value='';
     for(const button of [submit,...prompts])button.disabled=true;
@@ -253,10 +278,10 @@ function bindTutor(l){
         })
       });
       const data=await response.json();
-      if(!response.ok||!data.answer)throw new Error(data.error);
+      if(!response.ok||!data.answer)throw new Error(typeof data.error==='string'?data.error:'');
       answer=data.answer;
     }catch(error){
-      notice=error.message && /^[А-ЯӘІҚҢҒҮҰӨҺ]/u.test(error.message)
+      notice=error.message && /[А-ЯӘІҚҢҒҮҰӨҺ]/u.test(error.message[0]) || /^(Ollama|AI көмекші) /.test(error.message)
         ? error.message : 'ЖИ чат қолжетімсіз. Дайын жауап көрсетілді.';
       answer=lessonReply(l,query);
     }
